@@ -6,6 +6,7 @@ RUN npm ci
 
 COPY index.html tsconfig.json tsconfig.app.json tsconfig.node.json vite.config.ts ./
 COPY src/ src/
+COPY public/ public/
 
 # 브라우저에 공개되는 JavaScript 키만 Vite 빌드에 전달합니다.
 ARG VITE_KAKAO_MAP_APP_KEY

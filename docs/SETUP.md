@@ -20,6 +20,7 @@
 ## 목차
 
 - [개발 도구](#1-개발-도구) · [Docker 실행과 조회 데이터](#docker-실행과-조회-데이터)
+- [배포 전 준비](#배포-전-준비)
 - [Frontend 실행과 지도 설정](#2-frontend) · [Backend 실행과 마이그레이션 확인](#3-backend)
 - [문제 해결](#문제-해결) · [테스트와 CI](TESTING.md)
 
@@ -253,6 +254,26 @@ ETL을 실행할 때만 발급받은 `SEOUL_OPEN_API_KEY`를 ETL 실행 위치�
 인증키 전송·DB 쓰기 승인과 평문 HTTP 위험은 ETL 가이드에서 확인합니다.
 
 [API 전송과 게시 절차](ETL.md#서울시-open-api-전체-수집-probe)
+
+## 배포 전 준비
+
+### DB 스냅샷 확보와 복원 순서
+
+1. 배포에 사용하도록 승인받은 custom-format 덤프와 SHA-256 기준값을 보관 담당자에게 받거나 Git 외부의 팀 백업에서 확보합니다. 저장소에는 2026-11-17 개발 DB의 통합·복원 검증 기록이 있습니다. 해당 기록의 서울시 통계 범위는 행정동 점포·매출 `20251`~`20262`, 나머지 통계 4종 `20211`~`20262`입니다. 경계·카페·업종 기준과 ETL 게시 이력이 포함됐는지는 사용할 덤프에서 확인합니다. [개발 DB 통합과 복원 기록](ETL.md#2026-11-17-개발-db-통합과-복원)
+2. 확보한 파일에 `shasum -a 256 "$SNAPSHOT_FILE"`을 실행해 기준값과 대조하고, `pg_restore --list "$SNAPSHOT_FILE"`로 `etl_batch`, 지역·카페·통계 테이블 데이터와 `flyway_schema_history`가 포함됐는지 확인합니다. `SNAPSHOT_FILE`에는 확보한 덤프 경로를 지정합니다. 두 검사는 DB에 접속하지 않습니다.
+3. 복원할 대상과 쓰기 범위를 승인받은 뒤, 배포 전용 PostgreSQL 17 DB에 PostGIS 3.5 지원과 필요한 소유자·권한을 확인합니다. 프로젝트 테이블이 없는 대상 DB에 `pg_restore --exit-on-error --single-transaction`으로 복원합니다. 접속 대상은 `--host`, `--port`, `--username`, `--dbname`으로 지정합니다.
+4. 복원 직후 Flyway 이력과 ETL 배치 상태·건수를 백업의 검증 기록과 대조합니다. 이후 `db` 프로필로 API를 시작해 행정구역 목록과 대표 지역의 카페·통계 응답을 확인합니다. [Flyway 적용 상태 확인](#마이그레이션-적용-상태-확인) · [게시 결과 확인](ETL.md#게시-결과-확인) · [REST API 계약](API.md)
+
+### 배포 환경에 넣을 값
+
+배포 서버나 호스팅 서비스의 환경변수 설정에 아래 값을 지정합니다. DB 접속 정보는 배포 환경의 비밀 설정에서 관리합니다. Compose를 사용할 경우 `--env-file`로 배포용 환경 파일을 지정합니다. 로컬 작업은 기존 루트 `.env`와 개발 DB를 사용합니다.
+
+| 설정 | 적용 위치 |
+| --- | --- |
+| `DB_NAME`, `DB_USER`, `DB_PASSWORD` | Compose에서 PostGIS를 함께 실행할 때 배포용 환경 파일에 넣습니다. 기존 볼륨을 재사용하면 최초 기동 때 만든 DB와 계정을 사용합니다. [Compose 환경변수](../.env.example) |
+| `SPRING_PROFILES_ACTIVE=db`, `DB_JDBC_URL`, `DB_USER`, `DB_PASSWORD` | Spring API 실행 환경에 지정합니다. 같은 Compose 안의 DB에는 `jdbc:postgresql://db:5432/<DB이름>`을 사용합니다. DB 계정을 분리할 때는 Spring의 `spring.datasource.*`와 `spring.flyway.*`를 각각 설정합니다. [Backend DB 프로필](#db를-사용하는-db-프로필-실행) |
+| `VITE_KAKAO_MAP_APP_KEY` | 웹 빌드 환경이나 Docker 빌드 인자로 JavaScript 키를 전달합니다. [Kakao Maps 설정](#kakao-maps-설정) |
+| 공개 HTTPS 주소 | 배포에서 사용할 웹 주소를 확보한 뒤 Kakao Developers의 JavaScript SDK 도메인에 추가합니다. 같은 주소의 `/api` 요청을 Spring으로 전달하도록 호스팅이나 프록시를 설정합니다. [현재 Docker 라우팅](../nginx/default-dev.conf) |
 
 ## 2. Frontend
 
